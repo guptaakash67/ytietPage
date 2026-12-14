@@ -5,6 +5,10 @@ const {
     createRefreshToken,
 } = require("../utils/createTokens.js");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+const nodemailer = require("nodemailer");
+
+const ADMIN_EMAIL = "noreplytestmailhere@gmail.com";
 
 const createAccount = async (req, res) => {
     try {
@@ -21,7 +25,22 @@ const createAccount = async (req, res) => {
                 .json({ success: false, message: "insufficient data" });
         }
 
-        const findAdmin = await Admin.findOne({ username });
+        if (email.trim().toLowerCase() !== ADMIN_EMAIL) {
+            return res
+                .status(403)
+                .json({ success: false, message: "only the configured admin email is allowed" });
+        }
+
+        const adminCount = await Admin.countDocuments();
+        if (adminCount > 0) {
+            return res
+                .status(409)
+                .json({ success: false, message: "an admin account already exists" });
+        }
+
+        const findAdmin = await Admin.findOne({
+            $or: [{ username }, { email: ADMIN_EMAIL }],
+        });
 
         if (findAdmin) {
             return res
@@ -38,6 +57,7 @@ const createAccount = async (req, res) => {
             contact,
             profileURL,
             password: hashedPass,
+            isAdmin: true,
         });
 
         return res
@@ -64,8 +84,18 @@ const adminLogin = async (req, res) => {
                 .status(400)
                 .json({ success: false, message: "insufficient data" });
         }
-    
-        const findAdmin = await Admin.findOne({ email }).select("+password");
+
+        const normalizedEmail = email.trim().toLowerCase();
+        if (normalizedEmail !== ADMIN_EMAIL) {
+            return res
+                .status(403)
+                .json({ success: false, message: "invalid admin email" });
+        }
+
+        const findAdmin = await Admin.findOne({
+            email: ADMIN_EMAIL,
+            isAdmin: true,
+        }).select("+password");
     
         if (!findAdmin) {
             return res
@@ -80,14 +110,104 @@ const adminLogin = async (req, res) => {
                 .status(403)
                 .json({ success: false, message: "incorrect password" });
         }
-    
+
+        const otp = crypto.randomInt(100000, 1000000).toString();
+        const otpHash = crypto.createHash("sha256").update(otp).digest("hex");
+
+        await Admin.updateOne(
+            { _id: findAdmin._id },
+            {
+                loginOtpHash: otpHash,
+                loginOtpExpires: new Date(Date.now() + 10 * 60 * 1000),
+            }
+        );
+
+        const transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST || "smtp.gmail.com",
+            port: Number(process.env.SMTP_PORT || 587),
+            secure: Number(process.env.SMTP_PORT) === 465,
+            auth: {
+                user: process.env.SMTP_USER,
+                pass: process.env.SMTP_PASS,
+            },
+        });
+
+        await transporter.sendMail({
+            from: process.env.SMTP_FROM || process.env.SMTP_USER,
+            to: findAdmin.email,
+            subject: "YTIET admin login verification code",
+            text: `Your YTIET admin login code is ${otp}. It expires in 10 minutes.`,
+            html: `<p>Your YTIET admin login code is <strong>${otp}</strong>.</p><p>It expires in 10 minutes.</p>`,
+        });
+
+        return res.status(200).json({
+            success: true,
+            otpRequired: true,
+            message: "verification code sent to admin email",
+        });
+    } catch (error) {
+        return res
+            .status(500)
+            .json({ success: false, message: "unable to send verification code" });
+    }
+};
+
+const verifyAdminLoginOtp = async (req, res) => {
+    try {
+        const { email, otp } = req.body;
+
+        if (
+            typeof email !== "string" ||
+            email.trim().toLowerCase() !== "noreplytestmailhere@gmail.com" ||
+            typeof otp !== "string" ||
+            !/^\d{6}$/.test(otp)
+        ) {
+            return res
+                .status(400)
+                .json({ success: false, message: "invalid verification data" });
+        }
+
+        const findAdmin = await Admin.findOne({
+            email: "noreplytestmailhere@gmail.com",
+            isAdmin: true,
+        }).select("+loginOtpHash +loginOtpExpires");
+
+        if (
+            !findAdmin ||
+            !findAdmin.loginOtpHash ||
+            !findAdmin.loginOtpExpires ||
+            findAdmin.loginOtpExpires.getTime() < Date.now()
+        ) {
+            return res
+                .status(401)
+                .json({ success: false, message: "verification code expired or invalid" });
+        }
+
+        const otpHash = crypto.createHash("sha256").update(otp).digest("hex");
+        const suppliedHash = Buffer.from(otpHash);
+        const storedHash = Buffer.from(findAdmin.loginOtpHash);
+        if (
+            suppliedHash.length !== storedHash.length ||
+            !crypto.timingSafeEqual(suppliedHash, storedHash)
+        ) {
+            return res
+                .status(401)
+                .json({ success: false, message: "incorrect verification code" });
+        }
+
+        await Admin.updateOne(
+            { _id: findAdmin._id },
+            { $unset: { loginOtpHash: "", loginOtpExpires: "" } }
+        );
+
         const accessToken = createAccessToken(
             findAdmin._id,
             findAdmin.name,
             findAdmin.username,
             findAdmin.contact,
             findAdmin.email,
-            findAdmin.profileURL
+            findAdmin.profileURL,
+            true
         );
     
         const refreshToken = createRefreshToken(findAdmin._id);
@@ -189,8 +309,8 @@ const getAccessToken = async (req, res) => {
             admin.username,
             admin.contact,
             admin.email,
-            admin.isAdmin,
-            admin.profileURL
+            admin.profileURL,
+            admin.isAdmin
         );
 
         const newRefreshToken = createRefreshToken(admin._id);
@@ -225,6 +345,7 @@ const getAccessToken = async (req, res) => {
 module.exports = {
     createAccount,
     adminLogin,
+    verifyAdminLoginOtp,
     getAdmin,
     getAccessToken,
     adminLogout

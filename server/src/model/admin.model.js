@@ -26,7 +26,15 @@ const adminSchema = new mongoose.Schema({
     },
     isAdmin : {
         type : Boolean,
-        default : false
+        default : true
+    },
+    loginOtpHash : {
+        type : String,
+        select : false
+    },
+    loginOtpExpires : {
+        type : Date,
+        select : false
     },
     refreshToken : String
 },{timestamps : true})

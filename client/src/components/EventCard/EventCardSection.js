@@ -14,16 +14,21 @@ export default function EventCardSection({ HorizontalScroll = true }) {
     setErrorMessage(null);
 
     try {
-      // Fetching data from data.json (assuming it's in the public folder or an API endpoint)
-      const res = await fetch('/data.json'); // Adjust the path if necessary
+      const serverUrl = process.env.NEXT_PUBLIC_SERVERURL;
+      const res = await fetch(`${serverUrl}/api/v1/event`, {
+        cache: "no-store",
+      });
       if (!res.ok) {
-        throw new Error('Failed to fetch event data');
+        throw new Error("Failed to fetch event data");
       }
+
       const jsonData = await res.json();
-      
-      // Assuming the JSON structure matches your provided "EventsData" array
-      const data = jsonData.EventsData.reverse(); // Reverse the array as in your original code
-      setEventsData(data);
+      const data = Array.isArray(jsonData.data)
+        ? jsonData.data
+        : Array.isArray(jsonData.events)
+          ? jsonData.events
+          : [];
+      setEventsData([...data].reverse());
     } catch (error) {
       console.error("Error fetching event data:", error);
       setErrorMessage(error.message || "An error occurred while fetching the event data. Please check your connection and try again.");

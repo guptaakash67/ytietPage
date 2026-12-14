@@ -1,11 +1,11 @@
 const FetchEventDataByIdFunc = (id) => {
     return new Promise(async (resolve, reject) => {
         try {
-            const response = await fetch(process.env.NEXT_PUBLIC_SERVERURL + '/api/v1/event/all' + id);
+            const response = await fetch(process.env.NEXT_PUBLIC_SERVERURL + '/api/v1/event/' + id);
 
             const data = await response.json();
             resolve({
-                data: data.event,
+                data: data.event || data.data,
                 success: true
             });
         } catch (error) {

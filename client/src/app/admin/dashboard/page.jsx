@@ -28,8 +28,14 @@ const Page = () => {
   }, [authUser, IsLoading])
 
   const LogOut = async () => {
-    AdminLogOutFunc();
-    setAuthUser(null);
+    try {
+      await AdminLogOutFunc();
+    } catch (error) {
+      console.error("Failed to log out:", error);
+    } finally {
+      setAuthUser(null);
+      nav.push("/");
+    }
   }
 
   return (<>
@@ -47,13 +53,13 @@ const Page = () => {
           <Link className="md:w-1/2 w-full h-auto flex justify-center items-center" href={"createevent"}>
             <DashboardCard itemName="create event" />
           </Link>
-          {/* <Link className="md:w-1/2 w-full h-auto flex justify-center items-center" href={"editevent"}>
+          <Link className="md:w-1/2 w-full h-auto flex justify-center items-center" href={"/events"}>
             <DashboardCard itemName="edit event" />
-          </Link> */}
-          <Link className="md:w-1/2 w-full h-auto flex justify-center items-center" href={"#"}>
+          </Link>
+          <Link className="md:w-1/2 w-full h-auto flex justify-center items-center" href={"/admin/createnotice"}>
             <DashboardCard itemName="create notice" />
           </Link>
-          <Link className="md:w-1/2 w-full h-auto flex justify-center items-center" href={"#"}>
+          <Link className="md:w-1/2 w-full h-auto flex justify-center items-center" href={"/admin/editnotice"}>
             <DashboardCard itemName="edit notice" />
           </Link>
         </div>

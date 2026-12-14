@@ -67,7 +67,7 @@ const editNotice = async (req, res) => {
                 .json({ success: false, message: "notice doesn't exist" });
         }
 
-        await Event.updateOne(
+        await Notice.updateOne(
             { _id: id },
             {
                 title,

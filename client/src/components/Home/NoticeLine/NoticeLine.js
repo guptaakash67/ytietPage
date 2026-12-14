@@ -17,14 +17,14 @@ export default function NoticeLine() {
     }, []);
 
     return (
-        <div className="w-full p-2  shadow shadow-gray-600 drop-shadow-3xl  md:relative md:-top-28 md:bg-white backdrop-blur-2xl bg-opacity-50">
+        <div className="relative z-20 w-full p-3 shadow-md bg-white/95 backdrop-blur-md">
 
             {NoticeLineData &&
                 <div className="w-full py-1">
                     <marquee>
                         {NoticeLineData.map((notice, index) => (
-                            <a key={index} href={notice.Link ?? "#"} className="whitespace-nowrap text-xl font-bold font-serif text-gray-800 hover:text-gray-900 focus:text-gray-900 no-underline px-4 py-2">
-                                {notice.Title} |
+                            <a key={notice._id || index} href={notice.link || notice.Link || "#"} className="whitespace-nowrap text-xl font-bold font-serif text-gray-800 hover:text-gray-900 focus:text-gray-900 no-underline px-4 py-2">
+                                {notice.title || notice.Title || notice.details} |
                             </a>
                         ))}
                     </marquee>

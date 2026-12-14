@@ -1,5 +1,5 @@
 const {Router} = require("express");
-const { createAccount, adminLogin, getAdmin, getAccessToken, adminLogout } = require("../controller/admin.controller.js");
+const { createAccount, adminLogin, verifyAdminLoginOtp, getAdmin, getAccessToken, adminLogout } = require("../controller/admin.controller.js");
 const authenticateAdmin = require("../middleware/auth.middleware.js");
 
 const adminRouter = Router();
@@ -7,6 +7,8 @@ const adminRouter = Router();
 adminRouter.post('/admin/signup',createAccount);
 
 adminRouter.post('/admin/login',adminLogin);
+
+adminRouter.post('/admin/login/verify',verifyAdminLoginOtp);
 
 adminRouter.post('/admin/logout',authenticateAdmin,adminLogout);
 

@@ -9,8 +9,17 @@ export default function EventCard({ data }) {
   const [ReadMore, setReadMore] = useState(false);
   const { authUser, IsLoading, setAuthUser } = useAuth();
 
-  // Safe check for details field, mapping to Description from JSON
-  const details = data.Description || "No details available";
+  const title = data.title || data.Title || "Untitled event";
+  const details =
+    data.details ||
+    data.Description ||
+    data.description ||
+    "No details available";
+  const poster =
+    data.posterURL ||
+    data.BannerPic ||
+    data.imageUrl ||
+    "/path/to/fallback-image.jpg";
 
   return (
     <>
@@ -19,11 +28,11 @@ export default function EventCard({ data }) {
         <div className="rounded-lg min-h-96">
           <img 
             className="md:h-48 h-40 w-full rounded-lg object-cover object-center" 
-            src={data.BannerPic || '/path/to/fallback-image.jpg'} 
-            alt={data.Title || "Event Poster"} 
+            src={poster}
+            alt={title}
           />
           <div className="p-2">
-            <h1 className="title-font text-lg font-bold text-gray-900 mb-3">{data.Title}</h1>
+            <h1 className="title-font text-lg font-bold text-gray-900 mb-3">{title}</h1>
             <p className="leading-relaxed text-sm sm:text-lg mb-3 text-gray-700">
               {ReadMore ? details : details.substring(0, 100) + (details.length > 100 ? "..." : "")}
             </p>

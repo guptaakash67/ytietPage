@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import FetchEventDataByIdFunc from "@/Helper/FetchEventDataByIdFunc";
 import ParagraphSkeletonLoader from "@/components/Common/SkeletonLoader/ParagraphSkeletonLoader";
 import { UpdateEvent } from "@/Helper/UpdateEvent";
+import { DeleteEvent } from "@/Helper/DeleteEvent";
 import ColorRingLoader from "@/components/Common/Others/ColorRingLoader";
 import Swal from 'sweetalert2';
 
@@ -75,6 +76,36 @@ export default function page({ params }) {
     setRingLoader(false);
   }
 
+  const DeleteChange = async () => {
+    const confirmed = await Swal.fire({
+      title: "Delete this event?",
+      text: "This action cannot be undone.",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Delete",
+      confirmButtonColor: "#dc2626",
+    });
+
+    if (!confirmed.isConfirmed) return;
+
+    setRingLoader(true);
+    try {
+      const res = await DeleteEvent(eventid);
+      if (res.success) {
+        await Swal.fire("Deleted!", "The event was deleted successfully.", "success");
+        nav.push("/events");
+      }
+    } catch (error) {
+      Swal.fire(
+        "Error!",
+        error?.response?.data?.message || "Failed to delete event.",
+        "error"
+      );
+    } finally {
+      setRingLoader(false);
+    }
+  }
+
 
   return (<>
     {PageLoader && <ParagraphSkeletonLoader />}
@@ -117,12 +148,21 @@ export default function page({ params }) {
           </div>
 
           {RingLoader ? <ColorRingLoader /> :
-            <button
-              onClick={UpdateChange}
-              className="w-full bg-blue-700 py-4 rounded-lg text-white"
-            >
-              Update Event
-            </button>
+            <>
+              <button
+                onClick={UpdateChange}
+                className="w-full bg-blue-700 py-4 rounded-lg text-white"
+              >
+                Update Event
+              </button>
+              <button
+                type="button"
+                onClick={DeleteChange}
+                className="w-full mt-3 bg-red-600 py-4 rounded-lg text-white"
+              >
+                Delete Event
+              </button>
+            </>
           }
         </div>
       </div>
