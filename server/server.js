@@ -10,21 +10,46 @@ import cookieParser from "cookie-parser";
 
 dotenv.config();
 
+const requiredProductionEnv = [
+  "MONGO_URI",
+  "FRONTEND_URI",
+  "ACCESS_TOKEN_KEY",
+  "REFRESH_TOKEN_KEY",
+  "SMTP_USER",
+  "SMTP_PASS",
+];
+if (process.env.NODE_ENV === "production") {
+  const missingEnv = requiredProductionEnv.filter((name) => !process.env[name]);
+  if (missingEnv.length > 0) {
+    throw new Error(`Missing required production environment variables: ${missingEnv.join(", ")}`);
+  }
+}
+
 const app = express();
+const frontendOrigin =
+  process.env.FRONTEND_URI?.replace(/\/+$/, "") || "http://localhost:3000";
 
 // Middleware
 app.use(express.json());
 app.use(cookieParser());
 app.use(cors({
-  origin: process.env.FRONTEND_URI || 'http://localhost:3000',
+  origin: frontendOrigin,
   methods: ['GET', 'POST', 'PUT', 'DELETE'],
   credentials: true
 }));
 
-// Database connection
-mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/ytiet")
-  .then(() => console.log('MongoDB connected'))
-  .catch(err => console.error('MongoDB connection error:', err));
+let databaseConnection;
+const connectDatabase = () => {
+  if (mongoose.connection.readyState === 1) {
+    return Promise.resolve();
+  }
+  if (!databaseConnection) {
+    databaseConnection = mongoose.connect(
+      process.env.MONGO_URI || "mongodb://127.0.0.1:27017/ytiet"
+    );
+  }
+  return databaseConnection;
+};
 
 // User Schema
 const userSchema = new mongoose.Schema({
@@ -58,11 +83,56 @@ const Notice = mongoose.model('Notice', noticeSchema);
 // Define the only allowed admin email
 const ADMIN_EMAIL = "noreplytestmailhere@gmail.com";
 
+const requireAdmin = async (req, res, next) => {
+  const accessToken = req.cookies?.accessToken;
+  if (!accessToken) {
+    return res.status(401).json({ success: false, message: "Admin authentication required" });
+  }
+
+  try {
+    const decoded = jwt.verify(accessToken, process.env.ACCESS_TOKEN_KEY);
+    const admin = await User.findById(decoded.id);
+    if (!admin || !admin.isAdmin || admin.email !== ADMIN_EMAIL) {
+      return res.status(403).json({ success: false, message: "Admin access required" });
+    }
+
+    req.admin = admin;
+    next();
+  } catch (error) {
+    if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") {
+      return res.status(401).json({ success: false, message: "Invalid or expired admin session" });
+    }
+    console.error("Admin authentication error:", error);
+    res.status(500).json({ success: false, message: "Unable to authenticate admin" });
+  }
+};
+
+app.use("/api/v1", async (req, res, next) => {
+  try {
+    await connectDatabase();
+    next();
+  } catch (error) {
+    console.error("MongoDB connection error:", error);
+    res.status(503).json({ success: false, message: "Database unavailable" });
+  }
+});
+
 // Routes
 app.get("/", (req, res) => res.send("Working"));
 
 app.post('/api/v1/admin/signup', async (req, res) => {
   try {
+    const setupSecret = req.get("x-admin-setup-secret");
+    const expectedSecret = process.env.ADMIN_SETUP_SECRET;
+    if (
+      !setupSecret ||
+      !expectedSecret ||
+      Buffer.byteLength(setupSecret) !== Buffer.byteLength(expectedSecret) ||
+      !crypto.timingSafeEqual(Buffer.from(setupSecret), Buffer.from(expectedSecret))
+    ) {
+      return res.status(403).json({ success: false, message: "Admin setup is not authorized" });
+    }
+
     const { name, username, email, contact, password, profileURL } = req.body;
     if (typeof email !== "string" || email.trim().toLowerCase() !== ADMIN_EMAIL) {
       return res.status(403).json({ message: 'Only the admin email is allowed to sign up' });
@@ -186,12 +256,12 @@ app.post('/api/v1/admin/login/verify', async (req, res) => {
 
     const accessToken = jwt.sign(
       { id: user._id, email: user.email, isAdmin: true },
-      process.env.ACCESS_TOKEN_KEY || "ytiet-access-key",
+      process.env.ACCESS_TOKEN_KEY,
       { expiresIn: "1d" }
     );
     const refreshToken = jwt.sign(
       { id: user._id },
-      process.env.REFRESH_TOKEN_KEY || "ytiet-refresh-key",
+      process.env.REFRESH_TOKEN_KEY,
       { expiresIn: "7d" }
     );
     user.refreshToken = refreshToken;
@@ -221,22 +291,9 @@ app.post('/api/v1/admin/login/verify', async (req, res) => {
   }
 });
 
-app.get('/api/v1/admin/getadmin', async (req, res) => {
+app.get('/api/v1/admin/getadmin', requireAdmin, async (req, res) => {
   try {
-    const accessToken = req.cookies?.accessToken;
-    if (!accessToken) {
-      return res.status(401).json({ success: false, message: "Unauthorized" });
-    }
-
-    const decoded = jwt.verify(
-      accessToken,
-      process.env.ACCESS_TOKEN_KEY || "ytiet-access-key"
-    );
-    const user = await User.findById(decoded.id);
-    if (!user || !user.isAdmin || user.email !== ADMIN_EMAIL) {
-      return res.status(401).json({ success: false, message: "Unauthorized" });
-    }
-
+    const user = req.admin;
     res.status(200).json({
       success: true,
       message: "Admin found",
@@ -249,7 +306,8 @@ app.get('/api/v1/admin/getadmin', async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(401).json({ success: false, message: "Unauthorized" });
+    console.error("Unable to retrieve admin:", error);
+    res.status(500).json({ success: false, message: "Unable to retrieve admin" });
   }
 });
 
@@ -261,15 +319,14 @@ app.post('/api/v1/admin/logout', async (req, res) => {
     .json({ success: true, message: "Admin logged out successfully" });
 });
 
-app.put('/api/v1/admin/update', async (req, res) => {
+app.put('/api/v1/admin/update', requireAdmin, async (req, res) => {
   console.log('Update request received:', req.body);
   try {
     const { email, username, password } = req.body;
-    if (email !== ADMIN_EMAIL) {
+    if (email && email !== req.admin.email) {
       return res.status(403).json({ message: 'Unauthorized. Only the admin can update credentials' });
     }
-    const user = await User.findOne({ email });
-    if (!user) return res.status(404).json({ message: 'User not found' });
+    const user = req.admin;
     if (username) user.username = username;
     if (password) user.password = await bcrypt.hash(password, 12);
     await user.save();
@@ -281,7 +338,7 @@ app.put('/api/v1/admin/update', async (req, res) => {
   }
 });
 
-app.post('/api/v1/event/edit/:id', async (req, res) => {
+app.post('/api/v1/event/edit/:id', requireAdmin, async (req, res) => {
   console.log('Edit request received for event ID:', req.params.id, 'with data:', req.body);
   try {
     const { id } = req.params;
@@ -331,7 +388,7 @@ app.get('/api/v1/event', async (req, res) => {
 });
 
 // New endpoint to create an event
-app.post('/api/v1/event', async (req, res) => {
+app.post('/api/v1/event', requireAdmin, async (req, res) => {
   console.log('Create event request received:', req.body);
   try {
     const { title, details, posterURL } = req.body;
@@ -348,7 +405,7 @@ app.post('/api/v1/event', async (req, res) => {
   }
 });
 
-app.post('/api/v1/event/delete/:id', async (req, res) => {
+app.post('/api/v1/event/delete/:id', requireAdmin, async (req, res) => {
   try {
     const event = await Event.findByIdAndDelete(req.params.id);
     if (!event) {
@@ -381,7 +438,7 @@ app.get('/api/v1/notice/:id', async (req, res) => {
   }
 });
 
-app.post('/api/v1/notice', async (req, res) => {
+app.post('/api/v1/notice', requireAdmin, async (req, res) => {
   try {
     const { title, details } = req.body;
     if (!title || !details) {
@@ -394,7 +451,7 @@ app.post('/api/v1/notice', async (req, res) => {
   }
 });
 
-app.post('/api/v1/notice/edit/:id', async (req, res) => {
+app.post('/api/v1/notice/edit/:id', requireAdmin, async (req, res) => {
   try {
     const { title, details } = req.body;
     if (!title || !details) {
@@ -414,7 +471,7 @@ app.post('/api/v1/notice/edit/:id', async (req, res) => {
   }
 });
 
-app.post('/api/v1/notice/delete/:id', async (req, res) => {
+app.post('/api/v1/notice/delete/:id', requireAdmin, async (req, res) => {
   try {
     const notice = await Notice.findByIdAndDelete(req.params.id);
     if (!notice) {
