@@ -46,7 +46,10 @@ const connectDatabase = () => {
   if (!databaseConnection) {
     databaseConnection = mongoose.connect(
       process.env.MONGO_URI || "mongodb://127.0.0.1:27017/ytiet"
-    );
+    ).catch((error) => {
+      databaseConnection = undefined;
+      throw error;
+    });
   }
   return databaseConnection;
 };
@@ -102,7 +105,7 @@ const requireAdmin = async (req, res, next) => {
     if (error.name === "JsonWebTokenError" || error.name === "TokenExpiredError") {
       return res.status(401).json({ success: false, message: "Invalid or expired admin session" });
     }
-    console.error("Admin authentication error:", error);
+    console.error("Admin authentication error:", error.name);
     res.status(500).json({ success: false, message: "Unable to authenticate admin" });
   }
 };
@@ -112,7 +115,7 @@ app.use("/api/v1", async (req, res, next) => {
     await connectDatabase();
     next();
   } catch (error) {
-    console.error("MongoDB connection error:", error);
+    console.error("MongoDB connection error:", error.name);
     res.status(503).json({ success: false, message: "Database unavailable" });
   }
 });
@@ -166,7 +169,6 @@ app.post('/api/v1/admin/signup', async (req, res) => {
 });
 
 app.post('/api/v1/admin/login', async (req, res) => {
-  console.log('Login request received:', req.body);
   try {
     const { email, password } = req.body;
     if (typeof email !== "string" || email.trim().toLowerCase() !== ADMIN_EMAIL) {
@@ -213,8 +215,8 @@ app.post('/api/v1/admin/login', async (req, res) => {
       message: "Verification code sent to admin email",
     });
   } catch (error) {
-    console.error('Error logging in:', error);
-    res.status(400).json({ message: 'Error logging in', error: error.message });
+    console.error('Error logging in:', error.name);
+    res.status(500).json({ success: false, message: 'Unable to complete admin login' });
   }
 });
 
@@ -320,7 +322,6 @@ app.post('/api/v1/admin/logout', async (req, res) => {
 });
 
 app.put('/api/v1/admin/update', requireAdmin, async (req, res) => {
-  console.log('Update request received:', req.body);
   try {
     const { email, username, password } = req.body;
     if (email && email !== req.admin.email) {
@@ -330,16 +331,14 @@ app.put('/api/v1/admin/update', requireAdmin, async (req, res) => {
     if (username) user.username = username;
     if (password) user.password = await bcrypt.hash(password, 12);
     await user.save();
-    console.log('User updated:', user);
     res.status(200).json({ success: true, message: 'Credentials updated successfully' });
   } catch (error) {
-    console.error('Update error:', error);
+    console.error('Update error:', error.name);
     res.status(400).json({ message: 'Error updating credentials', error: error.message });
   }
 });
 
 app.post('/api/v1/event/edit/:id', requireAdmin, async (req, res) => {
-  console.log('Edit request received for event ID:', req.params.id, 'with data:', req.body);
   try {
     const { id } = req.params;
     const { title, details } = req.body;
@@ -352,13 +351,12 @@ app.post('/api/v1/event/edit/:id', requireAdmin, async (req, res) => {
     }
     res.status(200).json({ success: true, message: 'Event updated successfully' });
   } catch (error) {
-    console.error('Error updating event:', error);
+    console.error('Error updating event:', error.name);
     res.status(400).json({ message: 'Error updating event', error: error.message });
   }
 });
 
 app.get('/api/v1/event/:id', async (req, res) => {
-  console.log('Fetch request received for event ID:', req.params.id);
   try {
     const { id } = req.params;
     if (!id) {
@@ -370,26 +368,23 @@ app.get('/api/v1/event/:id', async (req, res) => {
     }
     res.status(200).json({ success: true, data: event });
   } catch (error) {
-    console.error('Error fetching event:', error);
+    console.error('Error fetching event:', error.name);
     res.status(400).json({ message: 'Error fetching event', error: error.message, success: false });
   }
 });
 
 app.get('/api/v1/event', async (req, res) => {
-  console.log('Fetch all events request received');
   try {
     const events = await Event.find();
-    console.log('Fetched events from DB:', events);
     res.status(200).json({ success: true, data: events });
   } catch (error) {
-    console.error('Error fetching all events:', error);
+    console.error('Error fetching all events:', error.name);
     res.status(400).json({ message: 'Error fetching events', error: error.message, success: false });
   }
 });
 
 // New endpoint to create an event
 app.post('/api/v1/event', requireAdmin, async (req, res) => {
-  console.log('Create event request received:', req.body);
   try {
     const { title, details, posterURL } = req.body;
     if (!title || !details) {
@@ -397,10 +392,9 @@ app.post('/api/v1/event', requireAdmin, async (req, res) => {
     }
     const newEvent = new Event({ title, details, posterURL });
     await newEvent.save();
-    console.log('Event created:', newEvent);
     res.status(201).json({ success: true, message: 'Event created successfully', data: newEvent });
   } catch (error) {
-    console.error('Error creating event:', error);
+    console.error('Error creating event:', error.name);
     res.status(400).json({ message: 'Error creating event', error: error.message, success: false });
   }
 });
